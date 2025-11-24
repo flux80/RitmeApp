@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ritme Klap App</title>
+<style>
+body {
+  font-family: Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 20px;
+  margin: 0;
+  background: #f4f4f4;
+}
+h1 { margin-bottom: 10px; }
+#grid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.cell {
+  width: 50px;
+  height: 50px;
+  background: white;
+  border: 2px solid #ccc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 8px;
+  font-size: 24px;
+  user-select: none;
+  transition: transform 0.1s;
+}
+.cell.quarter { background: #76d275; border-color: #3e8e41; }
+.cell.eighth { background: #ffb74d; border-color: #e67e22; }
+.cell.sixteenth { background: #ffd54f; border-color: #ffa000; }
+.bar {
+  width: 4px;
+  height: 55px;
+  background: black;
+  border-radius: 2px;
+  position: relative;
+}
+.bar.double::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 6px;
+  width: 4px;
+  height: 55px;
+  background: black;
+  border-radius: 2px;
+}
+.controls { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+button { padding: 8px 16px; cursor: pointer; border-radius: 6px; border: none; background: #4caf50; color: white; font-size: 16px; }
+label { font-size: 16px; }
+input[type=range] { width: 200px; }
+select { font-size: 16px; }
+
+#countin {
+  position: fixed;
+  top: 40%;
+  font-size: 80px;
+  font-weight: bold;
+  display: none;
+}
+</style>
+
+<body>
+<h1>Ritme Klap App</h1>
+<p>Klik op de noten om ritmes te maken. 1=kwartnoot ♩, 2=achtsten ♫, 3=zestiende ♬♬</p>
+
+<div class="controls">
+  <label for="timeSig">Maatstreep:</label>
+  <select id="timeSig">
+    <option value="4" selected>4/4</option>
+    <option value="3">3/4</option>
+  </select>
+
+  <label for="loopCheck">Loop</label>
+  <input type="checkbox" id="loopCheck">
+
+  <button id="playBtn">▶ Afspelen</button>
+  <button id="stopBtn">⏹ Stop</button>
+  <button id="clearBtn">❌ Wissen</button>
+
+  <label for="tempo">Tempo: <span id="bpmDisplay">120</span> BPM</label>
+  <input type="range" id="tempo" min="60" max="200" value="120">
+</div>
+
+<div id="grid"></div>
+<div id="countin">1</div>
+
+<audio id="hiHat" src="hi-hat.wav"></audio>
+<audio id="snare" src="snare.wav"></audio>
+
+<script>
+const grid = document.getElementById("grid");
+const playBtn = document.getElementById("playBtn");
+const stopBtn = document.getElementById("stopBtn");
+const clearBtn = document.getElementById("clearBtn");
+const tempoSlider = document.getElementById("tempo");
+const bpmDisplay = document.getElementById("bpmDisplay");
+const timeSigSelect = document.getElementById("timeSig");
+const loopCheck = document.getElementById("loopCheck");
+const countinDiv = document.getElementById("countin");
+
+const hiHat = document.getElementById("hiHat");
+const snare = document.getElementById("snare");
+
+let beatsPerMeasure = parseInt(timeSigSelect.value);
+const measures = 4;
+let numBeats = beatsPerMeasure * measures;
+let cells = [];
+let looping = false;
+let stopRequested = false;
+
+// Grid maken
+function createGrid() {
+  grid.innerHTML = "";
+  cells = [];
+
+  const startBar = document.createElement("div");
+  startBar.classList.add("bar", "double");
+  grid.appendChild(startBar);
+
+  for (let i = 0; i < numBeats; i++) {
+    const cell = document.createElement("div");
+    cell.classList.add("cell");
+    cell.dataset.state = "none";
+    cell.textContent = "♩";
+
+    cell.addEventListener("click", () => {
+      if (cell.dataset.state === "none") {
+        cell.dataset.state = "quarter";
+        cell.classList.remove("eighth","sixteenth");
+        cell.classList.add("quarter");
+        cell.textContent = "♩";
+      } else if (cell.dataset.state === "quarter") {
+        cell.dataset.state = "eighth";
+        cell.classList.remove("quarter","sixteenth");
+        cell.classList.add("eighth");
+        cell.textContent = "♫";
+      } else if (cell.dataset.state === "eighth") {
+        cell.dataset.state = "sixteenth";
+        cell.classList.remove("quarter","eighth");
+        cell.classList.add("sixteenth");
+        cell.textContent = "♬♬";
+      } else {
+        cell.dataset.state = "none";
+        cell.classList.remove("quarter","eighth","sixteenth");
+        cell.textContent = "♩";
+      }
+    });
+
+    grid.appendChild(cell);
+    cells.push(cell);
+
+    if ((i + 1) % beatsPerMeasure === 0) {
+      const bar = document.createElement("div");
+      bar.classList.add("bar");
+      if (i + 1 === numBeats) bar.classList.add("double");
+      grid.appendChild(bar);
+    }
+  }
+}
+
+createGrid();
+
+tempoSlider.addEventListener("input", () => { bpmDisplay.textContent = tempoSlider.value; });
+
+timeSigSelect.addEventListener("change", () => {
+  beatsPerMeasure = parseInt(timeSigSelect.value);
+  numBeats = beatsPerMeasure * measures;
+  createGrid();
+});
+
+// Count-in functie
+async function countIn(beats, interval) {
+  countinDiv.style.display = "block";
+  for (let i = 1; i <= beats; i++) {
+    if (stopRequested) return;
+    countinDiv.textContent = i;
+    hiHat.currentTime = 0;
+    hiHat.play();
+    await new Promise(r => setTimeout(r, interval));
+  }
+  countinDiv.style.display = "none";
+}
+
+// Afspelen
+async function playRhythm() {
+  const bpm = parseInt(tempoSlider.value);
+  const interval = 60000 / bpm;
+  stopRequested = false;
+
+  await countIn(beatsPerMeasure, interval);
+  if (stopRequested) return;
+
+  do {
+    for (let i = 0; i < numBeats; i++) {
+      if (stopRequested) return;
+
+      cells[i].style.borderColor = "#ff9800";
+      cells[i].style.transform = "scale(1.1)";
+
+      hiHat.currentTime = 0;
+      hiHat.play();
+
+      const state = cells[i].dataset.state;
+      if (state === "quarter") snare.currentTime = 0, snare.play();
+      else if (state === "eighth") {
+        snare.currentTime = 0;
+        snare.play();
+        setTimeout(()=>{ snare.currentTime=0; snare.play(); }, interval/2);
+      } else if (state === "sixteenth") {
+        snare.currentTime=0;
+        snare.play();
+        setTimeout(()=>{ snare.currentTime=0; snare.play(); }, interval/4);
+        setTimeout(()=>{ snare.currentTime=0; snare.play(); }, interval/2);
+        setTimeout(()=>{ snare.currentTime=0; snare.play(); }, 3*interval/4);
+      }
+
+      await new Promise(r=>setTimeout(r, interval));
+      cells[i].style.borderColor="#ccc";
+      cells[i].style.transform="scale(1)";
+    }
+    looping = loopCheck.checked;
+  } while(looping && !stopRequested);
+}
+
+playBtn.addEventListener("click", playRhythm);
+stopBtn.addEventListener("click", () => { stopRequested=true; countinDiv.style.display="none"; });
+
+clearBtn.addEventListener("click", () => {
+  cells.forEach(c => { 
+    c.dataset.state="none"; 
+    c.classList.remove("quarter","eighth","sixteenth"); 
+    c.textContent="♩";
+  });
+});
+</script>
+</body>
+</html>
